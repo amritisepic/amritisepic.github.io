@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" class="theme-ijepa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I-JEPA for defect detection</title>
+<meta name="description" content="A pre-registered comparison of frozen I-JEPA and DINOv2 features for industrial defect detection on MVTec AD, by Amrit Janardhanan.">
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#abstract">Skip to abstract</a>
+<canvas id="net" aria-hidden="true"></canvas>
+<main class="page paper">
+
+<div class="crumb"><a href="../../index.html">Amrit Janardhanan</a></div>
+
+<header class="paper-head">
+  <h1>Frozen I&#8209;JEPA features for industrial defect detection: a pre&#8209;registered comparison with DINOv2</h1>
+  <p class="byline"><strong>Amrit Janardhanan</strong>, Purdue University. December 2026.</p>
+  <div class="buttons">
+    <a href="https://github.com/amritisepic/ijepa-anomaly-detection">Code and data</a>
+    <a href="https://github.com/amritisepic/ijepa-anomaly-detection/blob/main/notebooks/kill_test_ijepa_vs_dinov2.ipynb">Notebook</a>
+    <a href="https://github.com/amritisepic/ijepa-anomaly-detection/tree/main/results">Results CSV</a>
+  </div>
+  <ul class="skills" aria-label="Tools">
+    <li>PyTorch</li><li>Hugging Face</li><li>ViT-H/14</li><li>scikit-learn</li>
+  </ul>
+</header>
+
+<figure class="strip">
+  <img src="../../assets/img/ijepa-defects.jpg" alt="Four MVTec AD test images with orange outlines around the defects: a screw with damaged thread, a metal grid with bent wires, carpet with a hole, and a transistor placed off its pads." width="1698" height="420">
+  <figcaption><b>Figure 1.</b> The task: find defects using only images of good parts. MVTec AD test images from screw, grid, carpet and transistor, with the defect outlined from the ground-truth mask. Images from MVTec AD (CC BY-NC-SA 4.0); outlines added.</figcaption>
+</figure>
+
+<h2 id="abstract">Abstract</h2>
+<p class="abstract">I tested whether I&#8209;JEPA, a self-supervised vision model, gives useful features for finding factory defects without any defect labels. A first pipeline with a trained predictor looked promising, but its scorer was fit and evaluated on the same images. I replaced it with a training-free test whose layers, scorer and decision rule were fixed before any result was computed. Across all 15 MVTec AD categories, frozen I&#8209;JEPA reached 93.2 image AUROC and 80.6 AUPRO, against 96.2 and 84.6 for frozen DINOv2-base. That gap met the stopping rule, so I closed the project. The test also falsified the explanation I had first given: I&#8209;JEPA lost about half as much accuracy as DINOv2 when test images were shifted by half a patch.</p>
+
+<h2><span class="n">1</span>Problem</h2>
+<p>Factory inspection has plenty of images of good parts and very few of defective ones, and the defects that do occur vary widely. The standard approach is to model what normal looks like and flag anything that departs from it. MVTec AD <a class="cite" href="#ref-3">[3]</a> is the common benchmark: 15 object and texture categories, 3,629 normal training images, and 1,725 test images with pixel masks for every defect.</p>
+<p>I&#8209;JEPA <a class="cite" href="#ref-1">[1]</a> learns by predicting the features of hidden image regions from the visible ones. My hypothesis was that a model trained to predict a region from its surroundings should notice when a region doesn't fit, which is close to what a defect is.</p>
+
+<h2><span class="n">2</span>First approach, and why its numbers were unreliable</h2>
+<p>The first pipeline kept the ViT-H/14 encoder frozen and trained a 24.1-million-parameter transformer to predict masked patches of normal images, first on all 15 categories (50 epochs on an A100) and then per category with the top 6 encoder blocks unfrozen. Patches the predictor got wrong counted as likely defects. It fused features from blocks 18 and 31 and combined six error statistics with a learned scorer. Inference took 388 ms per image.</p>
+<p>The flaw: the scorer and the layer-fusion weight were both fit on the same 35 validation images they were then scored on. On transistor, the scorer reported 99.3 AUROC on those images and 97.0 on the test set. Two other signs pointed the same way. Fine-tuning collapsed the features (effective rank fell from 7.7 to 1.5 of 1,280 dimensions on transistor). And a training-free nearest-neighbor score on the frozen encoder reached 97.6 on transistor, above the whole trained pipeline.</p>
+<p>So before fixing the pipeline I asked a narrower question: are I&#8209;JEPA's frozen features competitive at all? If they start behind, a predictor on top is unlikely to make up the difference.</p>
+
+<h2><span class="n">3</span>Pre&#8209;registered test</h2>
+<p>I compared frozen I&#8209;JEPA with frozen DINOv2 <a class="cite" href="#ref-2">[2]</a>, the backbone used by Dinomaly <a class="cite" href="#ref-6">[6]</a>, one of the strongest current methods on MVTec AD. Every backbone was scored the same training-free way, the nearest-neighbor idea behind PatchCore <a class="cite" href="#ref-5">[5]</a>: each test patch's anomaly score is its distance to the nearest normal patch from that category's training images, after 3×3 average pooling and L2 normalization. An image's score is its highest patch score. The rules were fixed in the notebook before any result was computed:</p>
+<ul>
+  <li>No training and no validation split. Test labels are used only to compute final metrics.</li>
+  <li>One layer per backbone, chosen in advance at about two-thirds depth: I&#8209;JEPA block 21 of 32, DINOv2-base block 7 of 12, DINOv2-large block 15 of 24. Six or seven other layers per backbone were also scored, for analysis only.</li>
+  <li>Decision rule: stop if even I&#8209;JEPA's best layer, chosen with hindsight, trails DINOv2-base's pre-registered layer by more than 1 point of image AUROC and more than 2 points of AUPRO.</li>
+  <li>Metric code checked against scikit-learn (pixel AUROC) and a brute-force implementation (AUPRO) before the run. Both matched to six decimal places.</li>
+</ul>
+<p>Image AUROC measures how well the score separates defective from good images. AUPRO, built on the PRO metric <a class="cite" href="#ref-4">[4]</a>, measures how well the heatmap covers each defect region, with every region weighted equally regardless of size, up to a 30% false-positive rate. Images were resized to 224 px. The full run took 11 minutes on one A100.</p>
+
+<h2><span class="n">4</span>Results</h2>
+<div class="table-wrap"><table class="data"><caption><b>Table 1.</b> Mean over all 15 categories at the pre-registered layers (%).</caption><thead><tr><th scope="col">Frozen backbone and layer</th><th scope="col">Image AUROC</th><th scope="col">AUPRO</th><th scope="col">Pixel AUROC</th></tr></thead><tbody><tr class="hl"><td>I-JEPA ViT-H/14, block 21 of 32</td><td>93.2</td><td>80.6</td><td>96.3</td></tr><tr><td>DINOv2-base, block 7 of 12</td><td>96.2</td><td>84.6</td><td>95.3</td></tr><tr><td>DINOv2-large, block 15 of 24</td><td>96.5</td><td>85.7</td><td>96.0</td></tr></tbody></table></div>
+<p>Even with its best layers chosen in hindsight, I&#8209;JEPA reached 93.2 image AUROC (block 21) and 80.9 AUPRO (block 18), trailing DINOv2-base by 3.1 and 3.7 points. Both gaps exceed the thresholds, so the verdict was to stop. I&#8209;JEPA does score highest on pixel AUROC, but that metric is dominated by the many easy background pixels. AUPRO weights each defect equally, which is why the rule used it.</p>
+
+<figure>
+<div class="pair"><svg viewBox="0 0 380 300" role="img" aria-labelledby="depth-img-t depth-img-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
+<title id="depth-img-t">Image AUROC by layer depth</title>
+<desc id="depth-img-d">Image AUROC averaged over 15 categories for each tapped layer, by relative depth. I-JEPA ranges from 79.2 at its last block to 93.2 at its best block.</desc>
+<text x="44" y="18" font-size="14" font-weight="600" fill="#E8ECE9">Image AUROC (%)</text>
+<line x1="44" x2="364" y1="252.0" y2="252.0" stroke="#2E3533"/>
+<text x="36" y="256.0" font-size="12" text-anchor="end" fill="#929C97">75</text>
+<line x1="44" x2="364" y1="208.8" y2="208.8" stroke="#2E3533"/>
+<text x="36" y="212.8" font-size="12" text-anchor="end" fill="#929C97">80</text>
+<line x1="44" x2="364" y1="165.6" y2="165.6" stroke="#2E3533"/>
+<text x="36" y="169.6" font-size="12" text-anchor="end" fill="#929C97">85</text>
+<line x1="44" x2="364" y1="122.4" y2="122.4" stroke="#2E3533"/>
+<text x="36" y="126.4" font-size="12" text-anchor="end" fill="#929C97">90</text>
+<line x1="44" x2="364" y1="79.2" y2="79.2" stroke="#2E3533"/>
+<text x="36" y="83.2" font-size="12" text-anchor="end" fill="#929C97">95</text>
+<line x1="44" x2="364" y1="36.0" y2="36.0" stroke="#2E3533"/>
+<text x="36" y="40.0" font-size="12" text-anchor="end" fill="#929C97">100</text>
+<text x="124.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">25%</text>
+<text x="204.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">50%</text>
+<text x="284.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">75%</text>
+<text x="364.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">100%</text>
+<text x="204.0" y="294" font-size="12" text-anchor="middle" fill="#929C97">depth of tapped block</text>
+<polyline points="124.0,184.6 164.0,146.4 204.0,109.3 234.0,104.3 264.0,95.1 284.0,101.7 324.0,132.5 364.0,215.7" fill="none" stroke="#F2683A" stroke-width="2"/>
+<circle cx="124.0" cy="184.6" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="164.0" cy="146.4" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="204.0" cy="109.3" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="234.0" cy="104.3" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="264.0" cy="95.1" r="5" fill="#141716" stroke="#F2683A" stroke-width="2"/>
+<circle cx="284.0" cy="101.7" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="324.0" cy="132.5" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="364.0" cy="215.7" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<polyline points="124.0,164.3 177.3,80.1 230.7,68.1 257.3,68.7 284.0,65.1 337.3,65.2 364.0,71.7" fill="none" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="124.0" cy="164.3" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="177.3" cy="80.1" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="230.7" cy="68.1" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="257.3" cy="68.7" r="5" fill="#141716" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="284.0" cy="65.1" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="337.3" cy="65.2" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="364.0" cy="71.7" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<polyline points="124.0,209.1 177.3,115.4 230.7,68.2 257.3,65.8 284.0,63.9 337.3,63.5 364.0,68.5" fill="none" stroke="#8A938F" stroke-width="2"/>
+<circle cx="124.0" cy="209.1" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="177.3" cy="115.4" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="230.7" cy="68.2" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="257.3" cy="65.8" r="5" fill="#141716" stroke="#8A938F" stroke-width="2"/>
+<circle cx="284.0" cy="63.9" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="337.3" cy="63.5" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="364.0" cy="68.5" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+</svg><svg viewBox="0 0 380 300" role="img" aria-labelledby="depth-aupro-t depth-aupro-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
+<title id="depth-aupro-t">AUPRO by layer depth</title>
+<desc id="depth-aupro-d">AUPRO averaged over 15 categories for each tapped layer, by relative depth. I-JEPA ranges from 48.9 at its last block to 80.9 at its best block.</desc>
+<text x="44" y="18" font-size="14" font-weight="600" fill="#E8ECE9">AUPRO (%)</text>
+<line x1="44" x2="364" y1="252.0" y2="252.0" stroke="#2E3533"/>
+<text x="36" y="256.0" font-size="12" text-anchor="end" fill="#929C97">45</text>
+<line x1="44" x2="364" y1="204.0" y2="204.0" stroke="#2E3533"/>
+<text x="36" y="208.0" font-size="12" text-anchor="end" fill="#929C97">55</text>
+<line x1="44" x2="364" y1="156.0" y2="156.0" stroke="#2E3533"/>
+<text x="36" y="160.0" font-size="12" text-anchor="end" fill="#929C97">65</text>
+<line x1="44" x2="364" y1="108.0" y2="108.0" stroke="#2E3533"/>
+<text x="36" y="112.0" font-size="12" text-anchor="end" fill="#929C97">75</text>
+<line x1="44" x2="364" y1="60.0" y2="60.0" stroke="#2E3533"/>
+<text x="36" y="64.0" font-size="12" text-anchor="end" fill="#929C97">85</text>
+<text x="124.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">25%</text>
+<text x="204.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">50%</text>
+<text x="284.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">75%</text>
+<text x="364.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">100%</text>
+<text x="204.0" y="294" font-size="12" text-anchor="middle" fill="#929C97">depth of tapped block</text>
+<polyline points="124.0,121.3 164.0,105.9 204.0,82.5 234.0,79.5 264.0,81.1 284.0,92.1 324.0,126.3 364.0,233.2" fill="none" stroke="#F2683A" stroke-width="2"/>
+<circle cx="124.0" cy="121.3" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="164.0" cy="105.9" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="204.0" cy="82.5" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="234.0" cy="79.5" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="264.0" cy="81.1" r="5" fill="#141716" stroke="#F2683A" stroke-width="2"/>
+<circle cx="284.0" cy="92.1" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="324.0" cy="126.3" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<circle cx="364.0" cy="233.2" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
+<polyline points="124.0,80.8 177.3,71.3 230.7,61.1 257.3,61.9 284.0,57.2 337.3,63.7 364.0,88.2" fill="none" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="124.0" cy="80.8" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="177.3" cy="71.3" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="230.7" cy="61.1" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="257.3" cy="61.9" r="5" fill="#141716" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="284.0" cy="57.2" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="337.3" cy="63.7" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<circle cx="364.0" cy="88.2" r="2.5" fill="#E8ECE9" stroke="#E8ECE9" stroke-width="2"/>
+<polyline points="124.0,109.4 177.3,56.6 230.7,59.6 257.3,56.6 284.0,47.3 337.3,51.9 364.0,83.2" fill="none" stroke="#8A938F" stroke-width="2"/>
+<circle cx="124.0" cy="109.4" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="177.3" cy="56.6" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="230.7" cy="59.6" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="257.3" cy="56.6" r="5" fill="#141716" stroke="#8A938F" stroke-width="2"/>
+<circle cx="284.0" cy="47.3" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="337.3" cy="51.9" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+<circle cx="364.0" cy="83.2" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
+</svg></div><div class="legend" aria-hidden="true"><span style="--c:#F2683A">I-JEPA ViT-H/14</span><span style="--c:#E8ECE9">DINOv2-base</span><span style="--c:#8A938F">DINOv2-large</span><span class="ring">pre-registered layer</span></div>
+<figcaption><b>Figure 2.</b> Mean score over 15 categories for each tapped layer, by relative depth. Open circles mark the pre-registered layers. I&#8209;JEPA peaks between 60% and 70% depth and collapses at its final block, which my first pipeline relied on: AUPRO drops from 80.9 at block 18 to 48.9 at block 31.</figcaption>
+</figure>
+
+<figure>
+<div class="pair"><svg viewBox="0 0 380 416" role="img" aria-labelledby="gap-img-t gap-img-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
+<title id="gap-img-t">Image AUROC gap, I-JEPA minus DINOv2-base</title>
+<desc id="gap-img-d">Image AUROC gap: I-JEPA minus DINOv2-base per category at the pre-registered layers. Largest loss on grid (-26.0); largest gain on screw (+11.3).</desc>
+<text x="96" y="18" font-size="14" font-weight="600" fill="#E8ECE9">Image AUROC gap (points)</text>
+<line x1="96.0" x2="96.0" y1="42" y2="408" stroke="#2E3533"/>
+<text x="96.0" y="36" font-size="12" text-anchor="middle" fill="#929C97">-40</text>
+<line x1="177.3" x2="177.3" y1="42" y2="408" stroke="#2E3533"/>
+<text x="177.3" y="36" font-size="12" text-anchor="middle" fill="#929C97">-20</text>
+<line x1="258.7" x2="258.7" y1="42" y2="408" stroke="#2E3533"/>
+<text x="258.7" y="36" font-size="12" text-anchor="middle" fill="#929C97">0</text>
+<line x1="340.0" x2="340.0" y1="42" y2="408" stroke="#2E3533"/>
+<text x="340.0" y="36" font-size="12" text-anchor="middle" fill="#929C97">+20</text>
+<rect x="153.0" y="53" width="105.7" height="14" fill="#6F7874"/>
+<text x="148.0" y="64" font-size="12" text-anchor="end" fill="#E8ECE9">-26.0</text>
+<text x="86" y="64" font-size="13" text-anchor="end" fill="#E8ECE9">grid</text>
+<rect x="258.7" y="77" width="1.0" height="14" fill="#F2683A"/>
+<text x="86" y="88" font-size="13" text-anchor="end" fill="#E8ECE9">tile</text>
+<rect x="221.0" y="101" width="37.7" height="14" fill="#6F7874"/>
+<text x="216.0" y="112" font-size="12" text-anchor="end" fill="#E8ECE9">-9.3</text>
+<text x="86" y="112" font-size="13" text-anchor="end" fill="#E8ECE9">carpet</text>
+<rect x="257.1" y="125" width="1.5" height="14" fill="#6F7874"/>
+<text x="252.1" y="136" font-size="12" text-anchor="end" fill="#E8ECE9">-0.4</text>
+<text x="86" y="136" font-size="13" text-anchor="end" fill="#E8ECE9">transistor</text>
+<rect x="231.4" y="149" width="27.3" height="14" fill="#6F7874"/>
+<text x="226.4" y="160" font-size="12" text-anchor="end" fill="#E8ECE9">-6.7</text>
+<text x="86" y="160" font-size="13" text-anchor="end" fill="#E8ECE9">capsule</text>
+<rect x="258.7" y="173" width="1.0" height="14" fill="#F2683A"/>
+<text x="86" y="184" font-size="13" text-anchor="end" fill="#E8ECE9">cable</text>
+<rect x="258.7" y="197" width="1.8" height="14" fill="#F2683A"/>
+<text x="265.5" y="208" font-size="12" text-anchor="start" fill="#E8ECE9">+0.4</text>
+<text x="86" y="208" font-size="13" text-anchor="end" fill="#E8ECE9">wood</text>
+<rect x="258.7" y="221" width="1.0" height="14" fill="#F2683A"/>
+<text x="86" y="232" font-size="13" text-anchor="end" fill="#E8ECE9">bottle</text>
+<rect x="243.7" y="245" width="15.0" height="14" fill="#6F7874"/>
+<text x="238.7" y="256" font-size="12" text-anchor="end" fill="#E8ECE9">-3.7</text>
+<text x="86" y="256" font-size="13" text-anchor="end" fill="#E8ECE9">pill</text>
+<rect x="255.3" y="269" width="3.4" height="14" fill="#6F7874"/>
+<text x="250.3" y="280" font-size="12" text-anchor="end" fill="#E8ECE9">-0.8</text>
+<text x="86" y="280" font-size="13" text-anchor="end" fill="#E8ECE9">metal nut</text>
+<rect x="258.7" y="293" width="1.1" height="14" fill="#F2683A"/>
+<text x="264.8" y="304" font-size="12" text-anchor="start" fill="#E8ECE9">+0.3</text>
+<text x="86" y="304" font-size="13" text-anchor="end" fill="#E8ECE9">toothbrush</text>
+<rect x="258.4" y="317" width="1.0" height="14" fill="#6F7874"/>
+<text x="253.4" y="328" font-size="12" text-anchor="end" fill="#E8ECE9">-0.1</text>
+<text x="86" y="328" font-size="13" text-anchor="end" fill="#E8ECE9">leather</text>
+<rect x="215.8" y="341" width="42.8" height="14" fill="#6F7874"/>
+<text x="210.8" y="352" font-size="12" text-anchor="end" fill="#E8ECE9">-10.5</text>
+<text x="86" y="352" font-size="13" text-anchor="end" fill="#E8ECE9">zipper</text>
+<rect x="257.2" y="365" width="1.5" height="14" fill="#6F7874"/>
+<text x="252.2" y="376" font-size="12" text-anchor="end" fill="#E8ECE9">-0.4</text>
+<text x="86" y="376" font-size="13" text-anchor="end" fill="#E8ECE9">hazelnut</text>
+<rect x="258.7" y="389" width="45.8" height="14" fill="#F2683A"/>
+<text x="309.5" y="400" font-size="12" text-anchor="start" fill="#E8ECE9">+11.3</text>
+<text x="86" y="400" font-size="13" text-anchor="end" fill="#E8ECE9">screw</text>
+<line x1="258.7" x2="258.7" y1="42" y2="408" stroke="#E8ECE9" stroke-width="1.25"/>
+</svg><svg viewBox="0 0 380 416" role="img" aria-labelledby="gap-aupro-t gap-aupro-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
+<title id="gap-aupro-t">AUPRO gap, I-JEPA minus DINOv2-base</title>
+<desc id="gap-aupro-d">AUPRO gap: I-JEPA minus DINOv2-base per category at the pre-registered layers. Largest loss on grid (-36.0); largest gain on screw (+61.3).</desc>
+<text x="96" y="18" font-size="14" font-weight="600" fill="#E8ECE9">AUPRO gap (points)</text>
+<line x1="96.0" x2="96.0" y1="42" y2="408" stroke="#2E3533"/>
+<text x="96.0" y="36" font-size="12" text-anchor="middle" fill="#929C97">-40</text>
+<line x1="142.5" x2="142.5" y1="42" y2="408" stroke="#2E3533"/>
+<text x="142.5" y="36" font-size="12" text-anchor="middle" fill="#929C97">-20</text>
+<line x1="189.0" x2="189.0" y1="42" y2="408" stroke="#2E3533"/>
+<text x="189.0" y="36" font-size="12" text-anchor="middle" fill="#929C97">0</text>
+<line x1="235.4" x2="235.4" y1="42" y2="408" stroke="#2E3533"/>
+<text x="235.4" y="36" font-size="12" text-anchor="middle" fill="#929C97">+20</text>
+<line x1="281.9" x2="281.9" y1="42" y2="408" stroke="#2E3533"/>
+<text x="281.9" y="36" font-size="12" text-anchor="middle" fill="#929C97">+40</text>
+<line x1="328.4" x2="328.4" y1="42" y2="408" stroke="#2E3533"/>
+<text x="328.4" y="36" font-size="12" text-anchor="middle" fill="#929C97">+60</text>
+<rect x="105.2" y="53" width="83.7" height="14" fill="#6F7874"/>
+<text x="100.2" y="64" font-size="12" text-anchor="end" fill="#E8ECE9">-36.0</text>
+<text x="86" y="64" font-size="13" text-anchor="end" fill="#E8ECE9">grid</text>
+<rect x="158.6" y="77" width="30.4" height="14" fill="#6F7874"/>
+<text x="153.6" y="88" font-size="12" text-anchor="end" fill="#E8ECE9">-13.1</text>
+<text x="86" y="88" font-size="13" text-anchor="end" fill="#E8ECE9">tile</text>
+<rect x="162.5" y="101" width="26.4" height="14" fill="#6F7874"/>
+<text x="157.5" y="112" font-size="12" text-anchor="end" fill="#E8ECE9">-11.4</text>
+<text x="86" y="112" font-size="13" text-anchor="end" fill="#E8ECE9">carpet</text>
+<rect x="166.6" y="125" width="22.3" height="14" fill="#6F7874"/>
+<text x="161.6" y="136" font-size="12" text-anchor="end" fill="#E8ECE9">-9.6</text>
+<text x="86" y="136" font-size="13" text-anchor="end" fill="#E8ECE9">transistor</text>
+<rect x="167.9" y="149" width="21.1" height="14" fill="#6F7874"/>
+<text x="162.9" y="160" font-size="12" text-anchor="end" fill="#E8ECE9">-9.1</text>
+<text x="86" y="160" font-size="13" text-anchor="end" fill="#E8ECE9">capsule</text>
+<rect x="171.1" y="173" width="17.8" height="14" fill="#6F7874"/>
+<text x="166.1" y="184" font-size="12" text-anchor="end" fill="#E8ECE9">-7.7</text>
+<text x="86" y="184" font-size="13" text-anchor="end" fill="#E8ECE9">cable</text>
+<rect x="172.7" y="197" width="16.2" height="14" fill="#6F7874"/>
+<text x="167.7" y="208" font-size="12" text-anchor="end" fill="#E8ECE9">-7.0</text>
+<text x="86" y="208" font-size="13" text-anchor="end" fill="#E8ECE9">wood</text>
+<rect x="175.9" y="221" width="13.1" height="14" fill="#6F7874"/>
+<text x="170.9" y="232" font-size="12" text-anchor="end" fill="#E8ECE9">-5.6</text>
+<text x="86" y="232" font-size="13" text-anchor="end" fill="#E8ECE9">bottle</text>
+<rect x="178.8" y="245" width="10.2" height="14" fill="#6F7874"/>
+<text x="173.8" y="256" font-size="12" text-anchor="end" fill="#E8ECE9">-4.4</text>
+<text x="86" y="256" font-size="13" text-anchor="end" fill="#E8ECE9">pill</text>
+<rect x="179.1" y="269" width="9.9" height="14" fill="#6F7874"/>
+<text x="174.1" y="280" font-size="12" text-anchor="end" fill="#E8ECE9">-4.3</text>
+<text x="86" y="280" font-size="13" text-anchor="end" fill="#E8ECE9">metal nut</text>
+<rect x="179.3" y="293" width="9.6" height="14" fill="#6F7874"/>
+<text x="174.3" y="304" font-size="12" text-anchor="end" fill="#E8ECE9">-4.1</text>
+<text x="86" y="304" font-size="13" text-anchor="end" fill="#E8ECE9">toothbrush</text>
+<rect x="180.3" y="317" width="8.6" height="14" fill="#6F7874"/>
+<text x="175.3" y="328" font-size="12" text-anchor="end" fill="#E8ECE9">-3.7</text>
+<text x="86" y="328" font-size="13" text-anchor="end" fill="#E8ECE9">leather</text>
+<rect x="180.7" y="341" width="8.2" height="14" fill="#6F7874"/>
+<text x="175.7" y="352" font-size="12" text-anchor="end" fill="#E8ECE9">-3.5</text>
+<text x="86" y="352" font-size="13" text-anchor="end" fill="#E8ECE9">zipper</text>
+<rect x="185.0" y="365" width="3.9" height="14" fill="#6F7874"/>
+<text x="180.0" y="376" font-size="12" text-anchor="end" fill="#E8ECE9">-1.7</text>
+<text x="86" y="376" font-size="13" text-anchor="end" fill="#E8ECE9">hazelnut</text>
+<rect x="189.0" y="389" width="142.5" height="14" fill="#F2683A"/>
+<text x="336.4" y="400" font-size="12" text-anchor="start" fill="#E8ECE9">+61.3</text>
+<text x="86" y="400" font-size="13" text-anchor="end" fill="#E8ECE9">screw</text>
+<line x1="189.0" x2="189.0" y1="42" y2="408" stroke="#E8ECE9" stroke-width="1.25"/>
+</svg></div>
+<figcaption><b>Figure 3.</b> I&#8209;JEPA minus DINOv2-base for each category, at the pre-registered layers. The loss is concentrated in textures: over the five texture categories I&#8209;JEPA trails by 7.0 image AUROC and 14.2 AUPRO points, while over the ten object categories it is within about a point. On screw, which every method finds hard, I&#8209;JEPA wins clearly (77.9 AUPRO against 16.6).</figcaption>
+</figure>
+
+<h2><span class="n">5</span>Translation robustness</h2>
+<p>When I first shelved the project, I attributed the weak results to I&#8209;JEPA being sensitive to small shifts in where a part sits in the frame. The test checked this directly by shifting every test image 7 pixels (half a patch) right, down and diagonally, and scoring it again at the pre-registered layers.</p>
+<figure>
+<svg viewBox="0 0 760 242" role="img" aria-labelledby="shift-t shift-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
+<title id="shift-t">Points lost when test images shift by half a patch</title>
+<desc id="shift-d">Mean points lost over shifts of 7 pixels right, down and diagonal. I-JEPA ViT-H/14 loses 5.1 image AUROC and 2.5 AUPRO points; DINOv2-base loses 10.2 image AUROC and 6.4 AUPRO points; DINOv2-large loses 11.2 image AUROC and 7.5 AUPRO points.</desc>
+<line x1="130.0" x2="130.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="130.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">0</text>
+<line x1="210.0" x2="210.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="210.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">2</text>
+<line x1="290.0" x2="290.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="290.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">4</text>
+<line x1="370.0" x2="370.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="370.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">6</text>
+<line x1="450.0" x2="450.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="450.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">8</text>
+<line x1="530.0" x2="530.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="530.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">10</text>
+<line x1="610.0" x2="610.0" y1="30" y2="218" stroke="#2E3533"/>
+<text x="610.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">12</text>
+<text x="118" y="77.0" font-size="14" font-weight="600" text-anchor="end" fill="#E8ECE9">Image AUROC</text>
+<rect x="130" y="36" width="204.0" height="20" fill="#F2683A"/>
+<text x="340.0" y="51" font-size="13" fill="#E8ECE9">5.1 I-JEPA ViT-H/14</text>
+<rect x="130" y="62" width="408.0" height="20" fill="#E8ECE9"/>
+<text x="544.0" y="77" font-size="13" fill="#E8ECE9">10.2 DINOv2-base</text>
+<rect x="130" y="88" width="448.0" height="20" fill="#8A938F"/>
+<text x="584.0" y="103" font-size="13" fill="#E8ECE9">11.2 DINOv2-large</text>
+<text x="118" y="181.0" font-size="14" font-weight="600" text-anchor="end" fill="#E8ECE9">AUPRO</text>
+<rect x="130" y="140" width="100.0" height="20" fill="#F2683A"/>
+<text x="236.0" y="155" font-size="13" fill="#E8ECE9">2.5 I-JEPA ViT-H/14</text>
+<rect x="130" y="166" width="256.0" height="20" fill="#E8ECE9"/>
+<text x="392.0" y="181" font-size="13" fill="#E8ECE9">6.4 DINOv2-base</text>
+<rect x="130" y="192" width="300.0" height="20" fill="#8A938F"/>
+<text x="436.0" y="207" font-size="13" fill="#E8ECE9">7.5 DINOv2-large</text>
+<line x1="130" x2="130" y1="30" y2="218" stroke="#E8ECE9" stroke-width="1.25"/>
+<text x="130" y="238" font-size="12" fill="#929C97">points lost versus unshifted images (shorter is more robust)</text>
+</svg>
+<figcaption><b>Figure 4.</b> Mean points lost under half-patch shifts, all 15 categories. I&#8209;JEPA was the most robust backbone on both metrics, so translation sensitivity does not explain its gap. The problem is weaker features to begin with, mostly on textures.</figcaption>
+</figure>
+
+<h2><span class="n">6</span>Limitations</h2>
+<ul>
+  <li>The I&#8209;JEPA checkpoint was pretrained on ImageNet-1k, while DINOv2 was trained on a much larger curated dataset. This compares the released models, so it says nothing definite about the I&#8209;JEPA training objective itself.</li>
+  <li>Nearest-neighbor scoring tests the raw feature space. A method built around I&#8209;JEPA's predictor could behave differently, though the first pipeline gave no sign of it.</li>
+  <li>All results are at 224 px. Small defects such as those on screw may change at higher resolution; the notebook supports 448 px, but that run was off.</li>
+</ul>
+
+<h2><span class="n">7</span>What I took from it</h2>
+<p>Eleven minutes of training-free scoring settled a question my predictor tuning had not, and the layer sweep showed the first pipeline had been reading I&#8209;JEPA's weakest block. On the next project I'll run the cheap backbone test, with the decision rule written down, before building anything on top. If I return to defect detection, I'd start from DINOv2-class features and work on MVTec AD 2, the harder follow-up benchmark.</p>
+
+<h2><span class="n">8</span>Reproduce</h2>
+<p>Open <a href="https://github.com/amritisepic/ijepa-anomaly-detection/blob/main/notebooks/kill_test_ijepa_vs_dinov2.ipynb">the notebook</a> in Google Colab with an A100 runtime, place MVTec AD at <code>/content/drive/MyDrive/mvtec_anomaly_detection</code>, and run all cells. It writes every backbone, category and layer result to CSV; the CSVs from my run are in <a href="https://github.com/amritisepic/ijepa-anomaly-detection/tree/main/results">the repository</a>. MVTec AD is available from MVTec under CC BY-NC-SA 4.0.</p>
+
+<h2>References</h2>
+<ol class="refs">
+  <li id="ref-1">M. Assran et al. Self-supervised learning from images with a joint-embedding predictive architecture. CVPR 2023.</li>
+  <li id="ref-2">M. Oquab et al. DINOv2: Learning robust visual features without supervision. TMLR 2024.</li>
+  <li id="ref-3">P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. MVTec AD: A comprehensive real-world dataset for unsupervised anomaly detection. CVPR 2019.</li>
+  <li id="ref-4">P. Bergmann, M. Fauser, D. Sattlegger, C. Steger. Uninformed students: Student-teacher anomaly detection with discriminative latent embeddings. CVPR 2020.</li>
+  <li id="ref-5">K. Roth et al. Towards total recall in industrial anomaly detection. CVPR 2022.</li>
+  <li id="ref-6">J. Guo et al. Dinomaly: The less is more philosophy in multi-class unsupervised anomaly detection. CVPR 2025.</li>
+</ol>
+
+<footer class="foot">
+  <span>Contact: <a href="mailto:ajanard@purdue.edu">ajanard@purdue.edu</a></span>
+  <span><a href="../../index.html">All projects</a></span>
+</footer>
+
+</main>
+<script src="../../assets/net.js"></script>
+</body>
+</html>
