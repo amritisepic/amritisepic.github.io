@@ -90,9 +90,11 @@ def gap_panel(g, col, label, lo, hi, ticks, tid):
         y = top + j * row + 5
         x1, x2 = sorted((X(0), X(v)))
         out.append(f'<rect x="{x1:.1f}" y="{y}" width="{max(x2 - x1, 1):.1f}" height="{row - 10}" fill="{ORANGE if v >= 0 else DARK}"/>')
-        if abs(v) >= 0.05:
-            tx = X(v) + (5 if v >= 0 else -5)
-            out.append(f'<text x="{tx:.1f}" y="{y + 11}" font-size="12" text-anchor="{"start" if v >= 0 else "end"}" fill="{INK}">{v:+.1f}</text>')
+        text = f"{v:+.1f}" if abs(v) >= 0.05 else "0.0"
+        tx = X(v) + (5 if v >= 0 else -5)
+        # Value labels on the left of a negative bar must clear the category names (about 7.2 px per glyph at 12 px).
+        assert v >= 0 or tx - 7.2 * len(text) > left - 4, f"{tid}: label {text} for {c} overlaps the category column; widen lo"
+        out.append(f'<text x="{tx:.1f}" y="{y + 11}" font-size="12" text-anchor="{"start" if v >= 0 else "end"}" fill="{INK}">{text}</text>')
         out.append(f'<text x="{left - 10}" y="{y + 11}" font-size="13" text-anchor="end" fill="{INK}">{c.replace("_", " ")}</text>')
     out.append(f'<line x1="{X(0):.1f}" x2="{X(0):.1f}" y1="{top - 6}" y2="{top + row * len(cats)}" stroke="{INK}" stroke-width="1.25"/>')
     out.append("</svg>")
@@ -102,7 +104,7 @@ def gap_panel(g, col, label, lo, hi, ticks, tid):
 def gap_figure(pre):
     g = gap_values(pre)
     return ('<div class="pair">' + gap_panel(g, "img_auroc_max", "Image AUROC gap", -40, 20, [-40, -20, 0, 20], "gap-img")
-            + gap_panel(g, "aupro", "AUPRO gap", -40, 65, [-40, -20, 0, 20, 40, 60], "gap-aupro") + "</div>")
+            + gap_panel(g, "aupro", "AUPRO gap", -60, 70, [-60, -40, -20, 0, 20, 40, 60], "gap-aupro") + "</div>")
 
 
 def shift_drops(shift):
