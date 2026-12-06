@@ -30,39 +30,39 @@
 
 <figure class="strip">
   <img src="../../assets/img/ijepa-defects.jpg" alt="Four MVTec AD test images with orange outlines around the defects: a screw with damaged thread, a metal grid with bent wires, carpet with a hole, and a transistor placed off its pads." width="1698" height="420">
-  <figcaption><b>Figure 1.</b> The task: find defects using only images of good parts. MVTec AD test images from screw, grid, carpet and transistor, with the defect outlined from the ground-truth mask. Images from MVTec AD (CC BY-NC-SA 4.0); outlines added.</figcaption>
+  <figcaption><b>Figure 1.</b> The task is to find defects using only images of good parts. These are MVTec AD test images from screw, grid, carpet, and transistor (CC BY-NC-SA 4.0), modified to outline each defect from its ground-truth mask.</figcaption>
 </figure>
 
 <h2 id="abstract">Abstract</h2>
-<p class="abstract">I tested whether I&#8209;JEPA, a self-supervised vision model, gives useful features for finding factory defects without any defect labels. A first pipeline with a trained predictor looked promising, but its scorer was fit and evaluated on the same images. I replaced it with a training-free test whose layers, scorer and decision rule were fixed before any result was computed. Across all 15 MVTec AD categories, frozen I&#8209;JEPA reached 93.2 image AUROC and 80.6 AUPRO, against 96.2 and 84.6 for frozen DINOv2-base. That gap met the stopping rule, so I closed the project. The test also falsified the explanation I had first given: I&#8209;JEPA lost about half as much accuracy as DINOv2 when test images were shifted by half a patch.</p>
+<p class="abstract">I tested whether I&#8209;JEPA, a self-supervised vision model, gives useful features for finding factory defects without any defect labels. My first pipeline with a trained predictor looked promising, but I had fit and evaluated its scorer on the same images. So, I set it aside and ran a training-free test whose layers, scorer, and decision rule I fixed before computing any result. Across all 15 MVTec AD categories, frozen I&#8209;JEPA reached 93.2 image AUROC and 80.6 AUPRO, against 96.2 and 84.6 for frozen DINOv2-base. That gap met the stopping rule I had set before the run, so I closed the project. The test also disproved my first explanation for the weak results, that I&#8209;JEPA was sensitive to small shifts in the image – when I shifted the test images by half a patch, I&#8209;JEPA lost about half as much accuracy as DINOv2.</p>
 
 <h2><span class="n">1</span>Problem</h2>
-<p>Factory inspection has plenty of images of good parts and very few of defective ones, and the defects that do occur vary widely. The standard approach is to model what normal looks like and flag anything that departs from it. MVTec AD <a class="cite" href="#ref-3">[3]</a> is the common benchmark: 15 object and texture categories, 3,629 normal training images, and 1,725 test images with pixel masks for every defect.</p>
-<p>I&#8209;JEPA <a class="cite" href="#ref-1">[1]</a> learns by predicting the features of hidden image regions from the visible ones. My hypothesis was that a model trained to predict a region from its surroundings should notice when a region doesn't fit, which is close to what a defect is.</p>
+<p>Factory inspection has plenty of images of good parts and very few of defective ones, and the defects that do occur vary widely. So, the standard approach is to model what a normal part looks like and flag anything that departs from it. The common benchmark for this is MVTec AD <a class="cite" href="#ref-3">[3]</a>, which has 15 object and texture categories, 3,629 normal training images, and 1,725 test images with a pixel mask for every defect.</p>
+<p>I&#8209;JEPA <a class="cite" href="#ref-1">[1]</a> learns by predicting the features of hidden image regions from the visible ones. My hypothesis was that a model trained to predict a region from its surroundings should notice when a region does not fit, which is close to what a defect is.</p>
 
 <h2><span class="n">2</span>First approach, and why its numbers were unreliable</h2>
-<p>The first pipeline kept the ViT-H/14 encoder frozen and trained a 24.1-million-parameter transformer to predict masked patches of normal images, first on all 15 categories (50 epochs on an A100) and then per category with the top 6 encoder blocks unfrozen. Patches the predictor got wrong counted as likely defects. It fused features from blocks 18 and 31 and combined six error statistics with a learned scorer. Inference took 388 ms per image.</p>
-<p>The flaw: the scorer and the layer-fusion weight were both fit on the same 35 validation images they were then scored on. On transistor, the scorer reported 99.3 AUROC on those images and 97.0 on the test set. Two other signs pointed the same way. Fine-tuning collapsed the features (effective rank fell from 7.7 to 1.5 of 1,280 dimensions on transistor). And a training-free nearest-neighbor score on the frozen encoder reached 97.6 on transistor, above the whole trained pipeline.</p>
-<p>So before fixing the pipeline I asked a narrower question: are I&#8209;JEPA's frozen features competitive at all? If they start behind, a predictor on top is unlikely to make up the difference.</p>
+<p>My first pipeline kept the ViT-H/14 encoder frozen and trained a 24.1-million-parameter transformer to predict masked patches of normal images, first on all 15 categories (50 epochs on an A100) and then per category with the top 6 encoder blocks unfrozen. Patches the predictor got wrong counted as likely defects. The pipeline fused features from blocks 18 and 31, combined six error statistics with a learned scorer, and took 388 ms per image.</p>
+<p>The flaw was a leak in my evaluation, as I fit the scorer and the layer-fusion weight on the same 35 validation images I then evaluated the pipeline on. On transistor, the scorer reported 99.3 AUROC on those images and 97.0 on the test set. Two other signs pointed the same way. Fine-tuning collapsed the features, so that on transistor they effectively used 1.5 of 1,280 dimensions, down from 7.7, and a training-free nearest-neighbor score on the frozen encoder reached 97.6 on transistor, above my whole trained pipeline.</p>
+<p>So, before fixing the pipeline, I asked a narrower question – whether I&#8209;JEPA's frozen features were competitive at all, as a predictor built on features that start behind is unlikely to make up the difference.</p>
 
 <h2><span class="n">3</span>Pre&#8209;registered test</h2>
-<p>I compared frozen I&#8209;JEPA with frozen DINOv2 <a class="cite" href="#ref-2">[2]</a>, the backbone used by Dinomaly <a class="cite" href="#ref-6">[6]</a>, one of the strongest current methods on MVTec AD. Every backbone was scored the same training-free way, the nearest-neighbor idea behind PatchCore <a class="cite" href="#ref-5">[5]</a>: each test patch's anomaly score is its distance to the nearest normal patch from that category's training images, after 3×3 average pooling and L2 normalization. An image's score is its highest patch score. The rules were fixed in the notebook before any result was computed:</p>
+<p>I compared frozen I&#8209;JEPA with frozen DINOv2 <a class="cite" href="#ref-2">[2]</a>, the backbone used by Dinomaly <a class="cite" href="#ref-6">[6]</a>, which is one of the strongest current methods on MVTec AD. Every backbone was scored the same training-free way, using the nearest-neighbor idea behind PatchCore <a class="cite" href="#ref-5">[5]</a>, where each test patch's anomaly score is its distance to the nearest normal patch from that category's training images after 3×3 average pooling and L2 normalization. An image's score is its highest patch score. I call the test pre&#8209;registered because I fixed these rules in the notebook before computing any result:</p>
 <ul>
-  <li>No training and no validation split. Test labels are used only to compute final metrics.</li>
-  <li>One layer per backbone, chosen in advance at about two-thirds depth: I&#8209;JEPA block 21 of 32, DINOv2-base block 7 of 12, DINOv2-large block 15 of 24. Six or seven other layers per backbone were also scored, for analysis only.</li>
-  <li>Decision rule: stop if even I&#8209;JEPA's best layer, chosen with hindsight, trails DINOv2-base's pre-registered layer by more than 1 point of image AUROC and more than 2 points of AUPRO.</li>
-  <li>Metric code checked against scikit-learn (pixel AUROC) and a brute-force implementation (AUPRO) before the run. Both matched to six decimal places.</li>
+  <li>No training and no validation split, with test labels used only to compute the final metrics.</li>
+  <li>One layer per backbone, chosen in advance at about two-thirds depth – I&#8209;JEPA block 21 of 32, DINOv2-base block 7 of 12, and DINOv2-large block 15 of 24. I also scored six or seven other layers per backbone, but only for analysis.</li>
+  <li>The decision rule was to stop if even I&#8209;JEPA's best layer, chosen with hindsight, trailed DINOv2-base's pre&#8209;registered layer by more than 1 point of image AUROC and more than 2 points of AUPRO.</li>
+  <li>Before the run, I checked my metric code against scikit-learn for pixel AUROC and against a brute-force implementation for AUPRO, and both matched to six decimal places.</li>
 </ul>
-<p>Image AUROC measures how well the score separates defective from good images. AUPRO, built on the PRO metric <a class="cite" href="#ref-4">[4]</a>, measures how well the heatmap covers each defect region, with every region weighted equally regardless of size, up to a 30% false-positive rate. Images were resized to 224 px. The full run took 11 minutes on one A100.</p>
+<p>Image AUROC measures how well the score separates defective images from good ones. AUPRO, built on the PRO metric <a class="cite" href="#ref-4">[4]</a>, measures how well the heatmap covers each defect region up to a 30% false-positive rate, with every region weighted equally regardless of size. With images resized to 224 px, the full run took 11 minutes on one A100.</p>
 
 <h2><span class="n">4</span>Results</h2>
 <div class="table-wrap"><table class="data"><caption><b>Table 1.</b> Mean over all 15 categories at the pre-registered layers (%).</caption><thead><tr><th scope="col">Frozen backbone and layer</th><th scope="col">Image AUROC</th><th scope="col">AUPRO</th><th scope="col">Pixel AUROC</th></tr></thead><tbody><tr class="hl"><td>I-JEPA ViT-H/14, block 21 of 32</td><td>93.2</td><td>80.6</td><td>96.3</td></tr><tr><td>DINOv2-base, block 7 of 12</td><td>96.2</td><td>84.6</td><td>95.3</td></tr><tr><td>DINOv2-large, block 15 of 24</td><td>96.5</td><td>85.7</td><td>96.0</td></tr></tbody></table></div>
-<p>Even with its best layers chosen in hindsight, I&#8209;JEPA reached 93.2 image AUROC (block 21) and 80.9 AUPRO (block 18), trailing DINOv2-base by 3.1 and 3.7 points. Both gaps exceed the thresholds, so the verdict was to stop. I&#8209;JEPA does score highest on pixel AUROC, but that metric is dominated by the many easy background pixels. AUPRO weights each defect equally, which is why the rule used it.</p>
+<p>Even with its best layers chosen in hindsight, I&#8209;JEPA reached 93.2 image AUROC (block 21) and 80.9 AUPRO (block 18), trailing DINOv2-base by 3.1 and 3.7 points. Both gaps exceed the thresholds, so the verdict was to stop. I&#8209;JEPA does score highest on pixel AUROC, but that metric is dominated by the many easy background pixels, which is why the rule used AUPRO – it weights each defect equally.</p>
 
 <figure>
 <div class="pair"><svg viewBox="0 0 380 300" role="img" aria-labelledby="depth-img-t depth-img-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
 <title id="depth-img-t">Image AUROC by layer depth</title>
-<desc id="depth-img-d">Image AUROC averaged over 15 categories for each tapped layer, by relative depth. I-JEPA ranges from 79.2 at its last block to 93.2 at its best block.</desc>
+<desc id="depth-img-d">Image AUROC averaged over 15 categories for each layer I scored, plotted by relative depth. I-JEPA ranges from 79.2 at its last block to 93.2 at its best block.</desc>
 <text x="44" y="18" font-size="14" font-weight="600" fill="#E8ECE9">Image AUROC (%)</text>
 <line x1="44" x2="364" y1="252.0" y2="252.0" stroke="#2E3533"/>
 <text x="36" y="256.0" font-size="12" text-anchor="end" fill="#929C97">75</text>
@@ -80,7 +80,7 @@
 <text x="204.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">50%</text>
 <text x="284.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">75%</text>
 <text x="364.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">100%</text>
-<text x="204.0" y="294" font-size="12" text-anchor="middle" fill="#929C97">depth of tapped block</text>
+<text x="204.0" y="294" font-size="12" text-anchor="middle" fill="#929C97">depth of scored block</text>
 <polyline points="124.0,184.6 164.0,146.4 204.0,109.3 234.0,104.3 264.0,95.1 284.0,101.7 324.0,132.5 364.0,215.7" fill="none" stroke="#F2683A" stroke-width="2"/>
 <circle cx="124.0" cy="184.6" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
 <circle cx="164.0" cy="146.4" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
@@ -108,7 +108,7 @@
 <circle cx="364.0" cy="68.5" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
 </svg><svg viewBox="0 0 380 300" role="img" aria-labelledby="depth-aupro-t depth-aupro-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
 <title id="depth-aupro-t">AUPRO by layer depth</title>
-<desc id="depth-aupro-d">AUPRO averaged over 15 categories for each tapped layer, by relative depth. I-JEPA ranges from 48.9 at its last block to 80.9 at its best block.</desc>
+<desc id="depth-aupro-d">AUPRO averaged over 15 categories for each layer I scored, plotted by relative depth. I-JEPA ranges from 48.9 at its last block to 80.9 at its best block.</desc>
 <text x="44" y="18" font-size="14" font-weight="600" fill="#E8ECE9">AUPRO (%)</text>
 <line x1="44" x2="364" y1="252.0" y2="252.0" stroke="#2E3533"/>
 <text x="36" y="256.0" font-size="12" text-anchor="end" fill="#929C97">45</text>
@@ -124,7 +124,7 @@
 <text x="204.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">50%</text>
 <text x="284.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">75%</text>
 <text x="364.0" y="270" font-size="12" text-anchor="middle" fill="#929C97">100%</text>
-<text x="204.0" y="294" font-size="12" text-anchor="middle" fill="#929C97">depth of tapped block</text>
+<text x="204.0" y="294" font-size="12" text-anchor="middle" fill="#929C97">depth of scored block</text>
 <polyline points="124.0,121.3 164.0,105.9 204.0,82.5 234.0,79.5 264.0,81.1 284.0,92.1 324.0,126.3 364.0,233.2" fill="none" stroke="#F2683A" stroke-width="2"/>
 <circle cx="124.0" cy="121.3" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
 <circle cx="164.0" cy="105.9" r="2.5" fill="#F2683A" stroke="#F2683A" stroke-width="2"/>
@@ -151,13 +151,13 @@
 <circle cx="337.3" cy="51.9" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
 <circle cx="364.0" cy="83.2" r="2.5" fill="#8A938F" stroke="#8A938F" stroke-width="2"/>
 </svg></div><div class="legend" aria-hidden="true"><span style="--c:#F2683A">I-JEPA ViT-H/14</span><span style="--c:#E8ECE9">DINOv2-base</span><span style="--c:#8A938F">DINOv2-large</span><span class="ring">pre-registered layer</span></div>
-<figcaption><b>Figure 2.</b> Mean score over 15 categories for each tapped layer, by relative depth. Open circles mark the pre-registered layers. I&#8209;JEPA peaks between 60% and 70% depth and collapses at its final block, which my first pipeline relied on: AUPRO drops from 80.9 at block 18 to 48.9 at block 31.</figcaption>
+<figcaption><b>Figure 2.</b> Mean score over 15 categories for each layer I scored, by relative depth, with open circles marking the pre&#8209;registered layers. I&#8209;JEPA peaks between 60% and 70% depth and collapses at its final block, which my first pipeline relied on – I&#8209;JEPA's AUPRO drops from 80.9 at block 18 to 48.9 at block 31.</figcaption>
 </figure>
 
 <figure>
 <div class="pair"><svg viewBox="0 0 380 416" role="img" aria-labelledby="gap-img-t gap-img-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
 <title id="gap-img-t">Image AUROC gap, I-JEPA minus DINOv2-base</title>
-<desc id="gap-img-d">Image AUROC gap: I-JEPA minus DINOv2-base per category at the pre-registered layers. Largest loss on grid (-26.0); largest gain on screw (+11.3).</desc>
+<desc id="gap-img-d">Image AUROC gap per category, I-JEPA minus DINOv2-base at the pre-registered layers. The largest loss is on grid (-26.0), and the largest gain is on screw (+11.3).</desc>
 <text x="96" y="18" font-size="14" font-weight="600" fill="#E8ECE9">Image AUROC gap (points)</text>
 <line x1="96.0" x2="96.0" y1="42" y2="408" stroke="#2E3533"/>
 <text x="96.0" y="36" font-size="12" text-anchor="middle" fill="#929C97">-40</text>
@@ -215,7 +215,7 @@
 <line x1="258.7" x2="258.7" y1="42" y2="408" stroke="#E8ECE9" stroke-width="1.25"/>
 </svg><svg viewBox="0 0 380 416" role="img" aria-labelledby="gap-aupro-t gap-aupro-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
 <title id="gap-aupro-t">AUPRO gap, I-JEPA minus DINOv2-base</title>
-<desc id="gap-aupro-d">AUPRO gap: I-JEPA minus DINOv2-base per category at the pre-registered layers. Largest loss on grid (-36.0); largest gain on screw (+61.3).</desc>
+<desc id="gap-aupro-d">AUPRO gap per category, I-JEPA minus DINOv2-base at the pre-registered layers. The largest loss is on grid (-36.0), and the largest gain is on screw (+61.3).</desc>
 <text x="96" y="18" font-size="14" font-weight="600" fill="#E8ECE9">AUPRO gap (points)</text>
 <line x1="96.0" x2="96.0" y1="42" y2="408" stroke="#2E3533"/>
 <text x="96.0" y="36" font-size="12" text-anchor="middle" fill="#929C97">-60</text>
@@ -278,15 +278,15 @@
 <text x="86" y="400" font-size="13" text-anchor="end" fill="#E8ECE9">screw</text>
 <line x1="208.6" x2="208.6" y1="42" y2="408" stroke="#E8ECE9" stroke-width="1.25"/>
 </svg></div>
-<figcaption><b>Figure 3.</b> I&#8209;JEPA minus DINOv2-base for each category, at the pre-registered layers. The loss is concentrated in textures: over the five texture categories I&#8209;JEPA trails by 7.0 image AUROC and 14.2 AUPRO points, while over the ten object categories it is within about a point. On screw, which every method finds hard, I&#8209;JEPA wins clearly (77.9 AUPRO against 16.6).</figcaption>
+<figcaption><b>Figure 3.</b> I&#8209;JEPA minus DINOv2-base for each category at the pre&#8209;registered layers. The loss is concentrated in the five texture categories, where I&#8209;JEPA trails by 7.0 image AUROC and 14.2 AUPRO points on average, while over the ten object categories it is within about a point. On screw, which every method finds hard, I&#8209;JEPA wins clearly with 77.9 AUPRO against 16.6.</figcaption>
 </figure>
 
-<h2><span class="n">5</span>Translation robustness</h2>
-<p>When I first shelved the project, I attributed the weak results to I&#8209;JEPA being sensitive to small shifts in where a part sits in the frame. The test checked this directly by shifting every test image 7 pixels (half a patch) right, down and diagonally, and scoring it again at the pre-registered layers.</p>
+<h2><span class="n">5</span>Sensitivity to shifted images</h2>
+<p>When I first shelved the project, I attributed the weak results to I&#8209;JEPA being sensitive to small shifts in where a part sits in the frame. I checked this directly by shifting every test image 7 pixels (half a patch) right, down, and diagonally, and scoring it again at the pre&#8209;registered layers.</p>
 <figure>
 <svg viewBox="0 0 760 242" role="img" aria-labelledby="shift-t shift-d" xmlns="http://www.w3.org/2000/svg" font-family="Cascadia Mono, Consolas, Menlo, monospace">
 <title id="shift-t">Points lost when test images shift by half a patch</title>
-<desc id="shift-d">Mean points lost over shifts of 7 pixels right, down and diagonal. I-JEPA ViT-H/14 loses 5.1 image AUROC and 2.5 AUPRO points; DINOv2-base loses 10.2 image AUROC and 6.4 AUPRO points; DINOv2-large loses 11.2 image AUROC and 7.5 AUPRO points.</desc>
+<desc id="shift-d">Mean points lost when I shifted the test images 7 pixels right, down, and diagonally. I-JEPA ViT-H/14 lost 5.1 image AUROC and 2.5 AUPRO points. DINOv2-base lost 10.2 image AUROC and 6.4 AUPRO points. DINOv2-large lost 11.2 image AUROC and 7.5 AUPRO points.</desc>
 <line x1="130.0" x2="130.0" y1="30" y2="218" stroke="#2E3533"/>
 <text x="130.0" y="24" font-size="12" text-anchor="middle" fill="#929C97">0</text>
 <line x1="210.0" x2="210.0" y1="30" y2="218" stroke="#2E3533"/>
@@ -316,23 +316,23 @@
 <rect x="130" y="192" width="300.0" height="20" fill="#8A938F"/>
 <text x="436.0" y="207" font-size="13" fill="#E8ECE9">7.5 DINOv2-large</text>
 <line x1="130" x2="130" y1="30" y2="218" stroke="#E8ECE9" stroke-width="1.25"/>
-<text x="130" y="238" font-size="12" fill="#929C97">points lost versus unshifted images (shorter is more robust)</text>
+<text x="130" y="238" font-size="12" fill="#929C97">points lost against unshifted images (shorter is better)</text>
 </svg>
-<figcaption><b>Figure 4.</b> Mean points lost under half-patch shifts, all 15 categories. I&#8209;JEPA was the most robust backbone on both metrics, so translation sensitivity does not explain its gap. The problem is weaker features to begin with, mostly on textures.</figcaption>
+<figcaption><b>Figure 4.</b> Mean points lost under half-patch shifts over all 15 categories. I&#8209;JEPA was the least affected backbone on both metrics, so sensitivity to shifts does not explain its gap, which comes from weaker features to begin with, mostly on textures.</figcaption>
 </figure>
 
 <h2><span class="n">6</span>Limitations</h2>
 <ul>
-  <li>The I&#8209;JEPA checkpoint was pretrained on ImageNet-1k, while DINOv2 was trained on a much larger curated dataset. This compares the released models, so it says nothing definite about the I&#8209;JEPA training objective itself.</li>
-  <li>Nearest-neighbor scoring tests the raw feature space. A method built around I&#8209;JEPA's predictor could behave differently, though the first pipeline gave no sign of it.</li>
-  <li>All results are at 224 px. Small defects such as those on screw may change at higher resolution; the notebook supports 448 px, but that run was off.</li>
+  <li>The I&#8209;JEPA checkpoint was pretrained on ImageNet-1k, while DINOv2 was trained on a much larger curated dataset. I compared the released models, so the test says nothing definite about the I&#8209;JEPA training objective itself.</li>
+  <li>Nearest-neighbor scoring tests the raw feature space, so a method built around I&#8209;JEPA's predictor could behave differently, though my first pipeline gave no sign of it.</li>
+  <li>All results are at 224 px, and results on small defects such as those on screw may change at higher resolution. The notebook supports 448 px, but I did not run it at that size.</li>
 </ul>
 
 <h2><span class="n">7</span>What I took from it</h2>
-<p>Eleven minutes of training-free scoring settled a question my predictor tuning had not, and the layer sweep showed the first pipeline had been reading I&#8209;JEPA's weakest block. On the next project I'll run the cheap backbone test, with the decision rule written down, before building anything on top. If I return to defect detection, I'd start from DINOv2-class features and work on MVTec AD 2, the harder follow-up benchmark.</p>
+<p>Eleven minutes of training-free scoring settled a question my predictor tuning had not, and the layer sweep showed that my first pipeline had been reading I&#8209;JEPA's weakest block. On my next project, I will run the cheap backbone test, with the decision rule written down, before building anything on top of it. If I return to defect detection, I will start from DINOv2-class features and work on MVTec AD 2, the harder follow-up benchmark.</p>
 
 <h2><span class="n">8</span>Reproduce</h2>
-<p>Open <a href="https://github.com/amritisepic/ijepa-anomaly-detection/blob/main/notebooks/kill_test_ijepa_vs_dinov2.ipynb">the notebook</a> in Google Colab with an A100 runtime, place MVTec AD at <code>/content/drive/MyDrive/mvtec_anomaly_detection</code>, and run all cells. It writes every backbone, category and layer result to CSV; the CSVs from my run are in <a href="https://github.com/amritisepic/ijepa-anomaly-detection/tree/main/results">the repository</a>. MVTec AD is available from MVTec under CC BY-NC-SA 4.0.</p>
+<p>To reproduce the results, open <a href="https://github.com/amritisepic/ijepa-anomaly-detection/blob/main/notebooks/kill_test_ijepa_vs_dinov2.ipynb">the notebook</a> in Google Colab with an A100 runtime, place MVTec AD at <code>/content/drive/MyDrive/mvtec_anomaly_detection</code>, and run all cells. The notebook writes the result for every backbone, category, and layer to CSV, and the CSVs from my run are in <a href="https://github.com/amritisepic/ijepa-anomaly-detection/tree/main/results">the repository</a>. MVTec AD is available from MVTec under CC BY-NC-SA 4.0.</p>
 
 <h2>References</h2>
 <ol class="refs">

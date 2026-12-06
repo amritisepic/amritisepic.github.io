@@ -28,7 +28,7 @@ def amp_chart():
         out.append(f'<circle cx="{X(v):.1f}" cy="{axis_y - 18 - k * 20}" r="8" fill="#D6D6D6"/>')
     out.append(f'<line x1="{X(1):.1f}" x2="{X(1):.1f}" y1="120" y2="{axis_y}" stroke="{charts.INK}" stroke-width="2"/>')
     out.append(f'<text x="{X(1) - 8:.1f}" y="138" font-size="22" text-anchor="end" font-weight="600" fill="{charts.INK}">real time</text>')
-    out.append(f'<text x="{left}" y="{axis_y + 70}" font-size="22" fill="{charts.MUTED}">Goal: every model past the line.</text>')
+    out.append(f'<text x="{left}" y="{axis_y + 70}" font-size="22" fill="{charts.MUTED}">I aim to get every model past the line.</text>')
     out.append('</svg>')
     return "\n".join(out)
 

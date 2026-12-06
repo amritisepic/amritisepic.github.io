@@ -39,7 +39,7 @@ def depth_panel(main, col, label, lo, hi, tid):
     X = lambda d: left + d * pw
     Y = lambda v: top + (hi - v) / (hi - lo) * ph
     peak = main[main.backbone == "ijepa_vith14"].groupby("layer")[col].mean()
-    desc = (f"{label} averaged over 15 categories for each tapped layer, by relative depth. "
+    desc = (f"{label} averaged over 15 categories for each layer I scored, plotted by relative depth. "
             f"I-JEPA ranges from {peak.min():.1f} at its last block to {peak.max():.1f} at its best block.")
     out = svg_open(W, H, tid, f"{label} by layer depth", desc)
     out.append(f'<text x="{left}" y="18" font-size="14" font-weight="600" fill="{INK}">{label} (%)</text>')
@@ -49,7 +49,7 @@ def depth_panel(main, col, label, lo, hi, tid):
         out.append(f'<text x="{left - 8}" y="{Y(v) + 4:.1f}" font-size="12" text-anchor="end" fill="{MUTED}">{v}</text>')
     for d in (0.25, 0.5, 0.75, 1.0):
         out.append(f'<text x="{X(d):.1f}" y="{top + ph + 18}" font-size="12" text-anchor="middle" fill="{MUTED}">{int(d * 100)}%</text>')
-    out.append(f'<text x="{left + pw / 2:.1f}" y="{H - 6}" font-size="12" text-anchor="middle" fill="{MUTED}">depth of tapped block</text>')
+    out.append(f'<text x="{left + pw / 2:.1f}" y="{H - 6}" font-size="12" text-anchor="middle" fill="{MUTED}">depth of scored block</text>')
     for b in ORDER:
         g = main[main.backbone == b].groupby("layer").agg(d=("rel_depth", "first"), v=(col, "mean"), p=("pre_registered", "first")).sort_values("d")
         pts = " ".join(f"{X(r.d):.1f},{Y(r.v):.1f}" for r in g.itertuples())
@@ -77,8 +77,8 @@ def gap_panel(g, col, label, lo, hi, ticks, tid):
     H = top + row * len(cats) + 8
     X = lambda v: left + (v - lo) / (hi - lo) * pw
     worst, best = g[col].idxmin(), g[col].idxmax()
-    desc = (f"{label}: I-JEPA minus DINOv2-base per category at the pre-registered layers. "
-            f"Largest loss on {worst.replace('_', ' ')} ({g.loc[worst, col]:+.1f}); largest gain on {best.replace('_', ' ')} ({g.loc[best, col]:+.1f}).")
+    desc = (f"{label} per category, I-JEPA minus DINOv2-base at the pre-registered layers. "
+            f"The largest loss is on {worst.replace('_', ' ')} ({g.loc[worst, col]:+.1f}), and the largest gain is on {best.replace('_', ' ')} ({g.loc[best, col]:+.1f}).")
     out = svg_open(W, H, tid, f"{label}, I-JEPA minus DINOv2-base", desc)
     out.append(f'<text x="{left}" y="18" font-size="14" font-weight="600" fill="{INK}">{label} (points)</text>')
     for t in ticks:
@@ -122,8 +122,8 @@ def shift_chart(shift):
     gh = len(ORDER) * (bar + inner)
     H = top + 2 * (gh + ggap) - ggap + 24
     X = lambda v: left + v / vmax * pw
-    desc = ("Mean points lost over shifts of 7 pixels right, down and diagonal. " +
-            "; ".join(f"{NAMES[b]} loses {d.loc[b, 'd_img']:.1f} image AUROC and {d.loc[b, 'd_aupro']:.1f} AUPRO points" for b in ORDER) + ".")
+    desc = ("Mean points lost when I shifted the test images 7 pixels right, down, and diagonally. " +
+            ". ".join(f"{NAMES[b]} lost {d.loc[b, 'd_img']:.1f} image AUROC and {d.loc[b, 'd_aupro']:.1f} AUPRO points" for b in ORDER) + ".")
     out = svg_open(W, H, "shift", "Points lost when test images shift by half a patch", desc)
     for t in range(0, vmax + 1, 2):
         out.append(f'<line x1="{X(t):.1f}" x2="{X(t):.1f}" y1="{top - 6}" y2="{H - 24}" stroke="{RULE}"/>')
@@ -138,7 +138,7 @@ def shift_chart(shift):
             y += bar + inner
         y += ggap
     out.append(f'<line x1="{left}" x2="{left}" y1="{top - 6}" y2="{H - 24}" stroke="{INK}" stroke-width="1.25"/>')
-    out.append(f'<text x="{left}" y="{H - 4}" font-size="12" fill="{MUTED}">points lost versus unshifted images (shorter is more robust)</text>')
+    out.append(f'<text x="{left}" y="{H - 4}" font-size="12" fill="{MUTED}">points lost against unshifted images (shorter is better)</text>')
     out.append("</svg>")
     return "\n".join(out)
 
